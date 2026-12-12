@@ -152,3 +152,38 @@ class WindowTests(Database):
         self.win.rendered_date = clock().date()-timedelta(days=1)
         self.win.tick()
         self.assertEqual(self.win.rendered_date,clock().date())
+
+    def test_game_theme_switches_and_resumes(self):
+        from widgets import Banner
+
+        def dominant(widget):
+            image = widget.grab().toImage()
+            color = image.pixelColor(12, image.height() // 2)
+            return color.red() > color.blue()
+
+        def check(red):
+            QTest.qWait(190)
+            self.assertEqual(dominant(self.win.nav[self.win.page]), red)
+            banner = self.win.scroll.widget().findChild(Banner)
+            if banner:
+                self.assertEqual(dominant(banner), red)
+
+        check(False)
+        self.click("VALORANT")
+        check(True)
+        self.click("Estadísticas")
+        check(True)
+        self.click("League of Legends")
+        check(False)
+        self.click("Nueva serie")
+        self.click("VALORANT")
+        check(True)
+        self.click("Iniciar serie")
+        self.win.close()
+        self.open()
+        check(True)
+        self.win.toggle_compact()
+        qt.processEvents()
+        self.click("Victoria")
+        self.assertTrue(dominant(self.win.entry.send))
+        self.assertFalse(dominant(self.win.entry.buttons["W"]))

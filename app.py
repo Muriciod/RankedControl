@@ -10,14 +10,14 @@ from PySide6.QtWidgets import (QWidget, QScrollArea, QVBoxLayout, QHBoxLayout, Q
 
 from core import GAMES, UNITS, RESULTS, STATES, clock
 from stats import report, warnings, LIMITS, DEFAULTS, PERIODS
-from widgets import (STYLE, BLUE, RED, MUTED, WHITE, COLORS, Banner, Plot, button, label,
+from widgets import (THEMES, BLUE, RED, MUTED, WHITE, COLORS, Banner, Plot, button, label,
                      glyph, icon, box, row, card, signed, tint, percent, sequence)
 
 PAGES = ("Dashboard", "Nueva serie", "Historial", "Estadísticas", "Configuración")
 
 
-def metric(title, value, symbol, color=WHITE, detail=""):
-    content = [row(label(title,13,MUTED,600), None, glyph(symbol)), label(value,25,color,650)]
+def metric(theme, title, value, symbol, color=WHITE, detail=""):
+    content = [row(label(title,13,MUTED,600), None, glyph(symbol, theme.accent)), label(value,25,color,650)]
     if detail:
         content.append(label(detail,12,MUTED))
     return card(*content, pad=16, gap=6)
@@ -129,8 +129,7 @@ class Window(QWidget):
         self.store = store
         self.setObjectName("root")
         self.setWindowTitle("Ranked Control")
-        self.setWindowIcon(icon("brand",BLUE))
-        self.setStyleSheet(STYLE)
+        self.theme = None
         self.resize(1140,780)
         self.setMinimumSize(860,545)
         self.rows = store.all()
@@ -153,8 +152,10 @@ class Window(QWidget):
         self.pin = button("Siempre visible",self.toggle_pin,"nav","pin")
         self.pin.setCheckable(True)
         self.pin.setChecked(self.pinned)
-        self.rail = box(row(glyph("brand",BLUE,31),label("Ranked",19,WHITE,700),
-                            label("Control",19,BLUE,700),None,gap=4),
+        self.brand = glyph("brand", BLUE, 31)
+        self.brand_text = label("Control", 19, BLUE, 700)
+        self.rail = box(row(self.brand, label("Ranked",19,WHITE,700),
+                            self.brand_text,None,gap=4),
                         label(""),*self.nav,None,self.pin,
                         button("Modo compacto",self.toggle_compact,"nav","compact"),
                         row(glyph("guard","#51c7a8",16),label("Guardado local",12,MUTED),None),
@@ -243,9 +244,17 @@ class Window(QWidget):
         self.timer.stop()
         self.rendered_date = clock().date()
         self.duration = self.entry = None
+        theme = THEMES[self.detail.game if self.detail else self.game]
+        if self.theme is not theme:
+            self.theme = theme
+            self.setStyleSheet(theme.style)
+            logo = icon("brand", theme.accent)
+            self.setWindowIcon(logo)
+            self.brand.setPixmap(logo.pixmap(62, 62))
+            self.brand_text.setStyleSheet(f"color:{theme.accent};font-size:19px;font-weight:700")
         for i,b in enumerate(self.nav):
             b.setChecked(i==self.page)
-            b.setIcon(icon(PAGES[i], BLUE if i==self.page else MUTED))
+            b.setIcon(icon(PAGES[i], theme.accent if i==self.page else MUTED))
         self.nav[1].setText("Serie activa" if self.active else "Nueva serie")
         self.unit = UNITS[self.game]
         self.limits = self.store.get("limits."+self.game, DEFAULTS.copy())
@@ -256,7 +265,7 @@ class Window(QWidget):
         if self.page in (0,3,4):
             header.append(segment(GAMES,self.game,self.select,True))
         if self.compact:
-            header = [glyph("brand", BLUE,23),label("Ranked Control",16,WHITE,700),None,
+            header = [glyph("brand", theme.accent,23),label("Ranked Control",16,WHITE,700),None,
                       button("",self.toggle_pin,"","pin","Siempre visible"),
                       button("",self.toggle_compact,"","expand","Vista completa")]
             header[-2].setCheckable(True)
@@ -312,24 +321,24 @@ class Window(QWidget):
         total = report(self.rows,self.game)
         if self.active:
             s = self.active
-            hero = Banner(label(f"SERIE EN PROGRESO    /    BO{s.size}",12,BLUE,700),
+            hero = Banner(self.theme, label(f"SERIE EN PROGRESO    /    BO{s.size}",12,self.theme.accent,700),
                           label(f"{GAMES[s.game]}    {s.score}",26,WHITE,700),
                           sequence(s,True),button("Retomar serie",lambda:self.go(1),"primary","arrow"))
         else:
-            hero = Banner(label("SESIÓN COMPETITIVA",12,"#83b6ff",700),
+            hero = Banner(self.theme, label("SESIÓN COMPETITIVA",12,self.theme.color("#83b6ff").name(),700),
                           label("Juega con un límite.",29,WHITE,700),
-                          label("Elige un BO3 o BO5 y revisa tu balance al terminar.",14,"#b6c8e5"),
+                          label("Elige un BO3 o BO5 y revisa tu balance al terminar.",14,self.theme.color("#b6c8e5").name()),
                           button("Nueva serie",lambda:self.go(1),"primary","plus"))
         layout.addWidget(hero)
         layout.addWidget(row(label("Hoy",18,WHITE,650),None,
                              label(clock().strftime("%d / %m / %Y"),13,MUTED)))
-        layout.addWidget(row((metric("Partidas",today.total,"Dashboard",detail=f"Victorias {today.wins}   ·   Derrotas {today.losses}"),1),
-                             (metric("Win rate",percent(today.rate),"target",detail="Partidas decisivas"),1),
-                             (metric("Balance",f"{signed(today.net)} {self.unit}","chart",tint(today.net),
+        layout.addWidget(row((metric(self.theme, "Partidas",today.total,"Dashboard",detail=f"Victorias {today.wins}   ·   Derrotas {today.losses}"),1),
+                             (metric(self.theme, "Win rate",percent(today.rate),"target",detail="Partidas decisivas"),1),
+                             (metric(self.theme, "Balance",f"{signed(today.net)} {self.unit}","chart",tint(today.net),
                                      f"Series   {today.won} G   ·   {today.lost} P"),1),gap=14))
         curve = card(row(label("Evolución de puntos",16,WHITE,650),None,
-                         label(f"Total  ·  {self.unit}",12,MUTED)),Plot(total.curve,self.unit))
-        goals = [row(glyph("guard"),label("Disciplina",16,WHITE,650),None,
+                         label(f"Total  ·  {self.unit}",12,MUTED)),Plot(self.theme, total.curve,self.unit))
+        goals = [row(glyph("guard", self.theme.accent),label("Disciplina",16,WHITE,650),None,
                      button("",lambda:self.go(4),"ghost","Configuración","Configurar límites"))]
         for key,value in [("cap",today.total),("loss",max(0,-today.net)),("goal",max(0,today.net))]:
             n = self.limits[key]
@@ -356,9 +365,9 @@ class Window(QWidget):
             self.store.set("size",n)
             self.render()
         if not self.compact:
-            layout.addWidget(Banner(label("FORMATO COMPETITIVO",12,BLUE,700),
+            layout.addWidget(Banner(self.theme, label("FORMATO COMPETITIVO",12,self.theme.accent,700),
                                     label("Define tu serie",27,WHITE,700),
-                                    label("Elige el juego y el número de partidas decisivas.",14,"#b6c8e5")))
+                                    label("Elige el juego y el número de partidas decisivas.",14,self.theme.color("#b6c8e5").name())))
         games = segment(GAMES,self.game,self.select,True)
         sizes = segment({3:"BO3",5:"BO5"},self.size_bo,choose_size)
         n = self.size_bo//2+1
@@ -480,7 +489,7 @@ class Window(QWidget):
                    sequence(s),None,cell(s.score,38,WHITE),
                    label(f"{signed(s.net)} {UNITS[s.game]}",15,tint(s.net),650),
                    kind="card",pad=12,gap=6)
-        item.setStyleSheet("QFrame#card:hover{background:#19253a;border-color:#34517b}")
+        item.setStyleSheet(self.theme.stylesheet("QFrame#card:hover{background:#19253a;border-color:#34517b}"))
         item.setCursor(Qt.PointingHandCursor)
         item.setFocusPolicy(Qt.StrongFocus)
         item.setAccessibleName(f"Abrir serie {s.id}, {STATES[s.state]}")
@@ -565,9 +574,9 @@ class Window(QWidget):
         a = report(self.rows,self.game,self.period)
         def avg(n):
             return f"{n:+.1f} {self.unit}" if n is not None else "—"
-        layout.addWidget(row((metric("Partidas",a.total,"Dashboard",detail=f"Victorias {a.wins}  ·  Derrotas {a.losses}"),1),
-                              (metric("Win rate",percent(a.rate),"target",detail=f"Empates y remakes  {a.total-a.wins-a.losses}"),1),
-                              (metric("Balance",f"{signed(a.net)} {self.unit}","chart",tint(a.net),self.period),1)))
+        layout.addWidget(row((metric(self.theme, "Partidas",a.total,"Dashboard",detail=f"Victorias {a.wins}  ·  Derrotas {a.losses}"),1),
+                              (metric(self.theme, "Win rate",percent(a.rate),"target",detail=f"Empates y remakes  {a.total-a.wins-a.losses}"),1),
+                              (metric(self.theme, "Balance",f"{signed(a.net)} {self.unit}","chart",tint(a.net),self.period),1)))
         def group(title,values):
             return card(label(title,16,WHITE,650),
                         *[row(label(key,14,MUTED),None,label(val,14,color,650)) for key,val,color in values])
@@ -577,14 +586,14 @@ class Window(QWidget):
             (group("Por partida",[
             ("Media por victoria",avg(a.avg_win),BLUE),("Media por derrota",avg(a.avg_loss),RED),
             ("Mejor racha de victorias",a.best,WHITE),("Mayor racha de derrotas",a.worst,WHITE)]),1)))
-        layout.addWidget(card(row(label("Evolución acumulada",16,WHITE,650),None,label(self.unit,13,MUTED)),Plot(a.curve,self.unit)))
-        layout.addWidget(card(row(label("Balance por serie",16,WHITE,650),None,label("Últimas 12 cerradas",13,MUTED)),Plot(a.recent,self.unit,True)))
+        layout.addWidget(card(row(label("Evolución acumulada",16,WHITE,650),None,label(self.unit,13,MUTED)),Plot(self.theme, a.curve,self.unit)))
+        layout.addWidget(card(row(label("Balance por serie",16,WHITE,650),None,label("Últimas 12 cerradas",13,MUTED)),Plot(self.theme, a.recent,self.unit,True)))
 
     def settings(self, layout):
         def save(key,n):
             self.limits[key] = n
             self.store.set("limits."+self.game,self.limits)
-        parts = [row(glyph("guard"),label("Límites y descansos",17,WHITE,650),None,label("Guardado automático",12,MUTED)),
+        parts = [row(glyph("guard", self.theme.accent),label("Límites y descansos",17,WHITE,650),None,label("Guardado automático",12,MUTED)),
                  label("Usa 0 para desactivar un aviso. Siempre podrás continuar después de una advertencia.",13,MUTED,wrap=True)]
         for key,title in LIMITS.items():
             spin = QSpinBox()

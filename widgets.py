@@ -1,3 +1,5 @@
+import re
+
 from PySide6.QtCore import Qt, QRectF, QPointF, QSize
 from PySide6.QtGui import (QColor, QIcon, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF, QRadialGradient, QFont)
@@ -35,10 +37,6 @@ QPushButton#nav {text-align:left;padding:12px 13px;background:transparent;color:
 QPushButton#nav:hover,QPushButton#ghost:hover {background:#192231;color:white}
 QPushButton#nav:checked {background:#14294b;color:#78afff;border-color:#1e3962}
 QPushButton#ghost {background:transparent;color:#aebfd6;border-color:transparent;padding:6px 8px}
-QPushButton#win:checked {background:#193f77;border-color:#3d91ff;color:#a2ccff}
-QPushButton#loss:checked {background:#48202f;border-color:#ef516c;color:#ff98a5}
-QPushButton#danger {color:#ff7a8d;background:#2a1721;border-color:#512333}
-QPushButton#danger:hover {background:#472131}
 QLineEdit,QSpinBox,QDateEdit,QComboBox,QPlainTextEdit {background:#0c111b;color:#e7edfa;
 border:1px solid #2a3649; border-radius:7px; padding:8px; selection-background-color:#245cba}
 QComboBox QAbstractItemView {background:#151e2c;selection-background-color:#203d6c;outline:none}
@@ -49,6 +47,35 @@ QCheckBox {spacing:9px}
 QProgressBar {background:#273144; border:none; border-radius:3px}
 QProgressBar::chunk {background:#418cff;border-radius:3px}
 """
+RESULT_STYLE = """
+QPushButton#win:checked {background:#193f77;border-color:#3d91ff;color:#a2ccff}
+QPushButton#loss:checked {background:#48202f;border-color:#ef516c;color:#ff98a5}
+QPushButton#danger {color:#ff7a8d;background:#2a1721;border-color:#512333}
+QPushButton#danger:hover {background:#472131}
+"""
+
+
+class Theme:
+    def __init__(self, game):
+        self.accent = RED if game == "VAL" else BLUE
+        self.style = self.stylesheet(STYLE) + RESULT_STYLE
+
+    def color(self, value):
+        color = QColor(value)
+        if self.accent == RED:
+            # Mantén la luminosidad y la transparencia de los degradados originales.
+            color.setHsl(354, color.hslSaturation(), color.lightness(), color.alpha())
+        return color
+
+    def stylesheet(self, css):
+        if self.accent == BLUE:
+            return css
+        return re.sub(r"#[0-9a-f]{6}\b", lambda m: self.color(m.group()).name(), css)
+
+
+THEMES = {game: Theme(game) for game in ("LOL", "VAL")}
+
+
 PATHS = {
 "Dashboard":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
 "Nueva serie":"M12 3a9 9 0 1 0 .01 0M12 8v8M8 12h8",
@@ -173,8 +200,9 @@ def sequence(s, pending=False):
 
 class Banner(QFrame):
     """Emblema vectorial. La composición se adapta al ancho disponible."""
-    def __init__(self, *items):
+    def __init__(self, theme, *items):
         super().__init__()
+        self.theme = theme
         layout = QVBoxLayout(self)
         layout.setContentsMargins(25,21,25,21)
         layout.setSpacing(8)
@@ -183,6 +211,7 @@ class Banner(QFrame):
         self.setMinimumHeight(176)
 
     def paintEvent(self, event):
+        shade_color = self.theme.color
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         w,h = self.width(), self.height()
@@ -192,7 +221,7 @@ class Banner(QFrame):
         p.setClipPath(path)
         g = QLinearGradient(0,0,w,h)
         for pos,c in [(0,"#101c33"),(.45,"#112548"),(.78,"#0b347b"),(1,"#101e3e")]:
-            g.setColorAt(pos,QColor(c))
+            g.setColorAt(pos,shade_color(c))
         p.fillPath(path,g)
         if w > 525:
             p.save()
@@ -200,27 +229,29 @@ class Banner(QFrame):
             scale = min(h/182, w/720)
             p.scale(scale,scale)
             glow = QRadialGradient(0,0,158)
-            glow.setColorAt(0,QColor("#a02b84ff"))
-            glow.setColorAt(1,QColor("#002266ff"))
+            glow.setColorAt(0,shade_color("#a02b84ff"))
+            glow.setColorAt(1,shade_color("#002266ff"))
             p.fillRect(QRectF(-165,-165,330,330),glow)
-            p.setPen(QPen(QColor("#224888ff"),1))
+            p.setPen(QPen(shade_color("#224888ff"),1))
             for x in range(-290,380,28):
                 p.drawLine(x+80,-140,x-80,140)
             for r in (82,89,116,161):
-                p.setPen(QPen(QColor("#4256a0ff"),.9))
+                p.setPen(QPen(shade_color("#4256a0ff"),.9))
                 p.drawEllipse(QPointF(),r,r)
             for side in (-1,1):
                 p.save()
                 p.scale(side,1)
+                line_color = shade_color("#4f9dff")
                 for i in range(11):
-                    p.setPen(QPen(QColor(79,157,255,110-i*9),1))
+                    line_color.setAlpha(110-i*9)
+                    p.setPen(QPen(line_color,1))
                     p.drawPolyline(QPolygonF([QPointF(10,75+i*7),QPointF(128,-19+i*6),QPointF(162,-19+i*6),QPointF(284,-114+i*6)]))
                 def facet(coords,a,b):
                     shade = QLinearGradient(0,-65,35,65)
-                    shade.setColorAt(0,QColor(a))
-                    shade.setColorAt(1,QColor(b))
+                    shade.setColorAt(0,shade_color(a))
+                    shade.setColorAt(1,shade_color(b))
                     p.setBrush(shade)
-                    p.setPen(QPen(QColor("#806dbfff"),.75))
+                    p.setPen(QPen(shade_color("#806dbfff"),.75))
                     p.drawPolygon(QPolygonF([QPointF(x,y) for x,y in coords]))
                 facet([(52,-27),(116,-43),(87,-14),(45,-1)],"#9bdfff","#156af9")
                 facet([(40,7),(87,-6),(62,17),(25,30)],"#348eff","#0636a5")
@@ -231,14 +262,15 @@ class Banner(QFrame):
                 facet([(0,-4),(33,-12),(0,32)],"#4285ff","#0833b9" if side==1 else "#5bc8ff")
                 p.restore()
             p.restore()
-        p.setPen(QPen(QColor("#304878"),1))
+        p.setPen(QPen(shade_color("#304878"),1))
         p.drawPath(path)
         p.end()
 
 
 class Plot(QWidget):
-    def __init__(self, data, unit, bars=False):
+    def __init__(self, theme, data, unit, bars=False):
         super().__init__()
+        self.theme = theme
         self.data, self.unit, self.bars = data, unit, bars
         self.setMouseTracking(True)
         self.setMinimumHeight(155)
@@ -277,7 +309,7 @@ class Plot(QWidget):
         for n in range(5) if self.data else (0,1,3,4):
             val = lo+n*step
             y = int(ypos(val))
-            p.setPen(QColor("#33455f" if not val else "#222e40"))
+            p.setPen(self.theme.color("#33455f" if not val else "#222e40"))
             p.drawLine(52,y,52+w,y)
             p.setPen(QColor("#90a1bd"))
             if self.data:
@@ -308,11 +340,11 @@ class Plot(QWidget):
             fill.lineTo(pts[-1].x(),12+h)
             fill.lineTo(pts[0].x(),12+h)
             fade = QLinearGradient(0,0,0,h+12)
-            fade.setColorAt(0,QColor("#80377eff"))
-            fade.setColorAt(1,QColor("#02377eff"))
+            fade.setColorAt(0,self.theme.color("#80377eff"))
+            fade.setColorAt(1,self.theme.color("#02377eff"))
             p.fillPath(fill,fade)
-            p.strokePath(path,QPen(QColor(BLUE),2.5))
-            p.setBrush(QColor(BLUE))
+            p.strokePath(path,QPen(QColor(self.theme.accent),2.5))
+            p.setBrush(QColor(self.theme.accent))
             p.setPen(Qt.NoPen)
             p.drawEllipse(pts[-1],4,4)
         if self.hover is not None:
