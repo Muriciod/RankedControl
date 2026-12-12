@@ -319,13 +319,19 @@ class Window(QWidget):
     def dashboard(self, layout):
         today = report(self.rows,self.game,"Hoy")
         total = report(self.rows,self.game)
-        if self.active:
+        if self.active and self.active.game != self.game:
+            hero = Banner(self.store, self.game,
+                          label("RANGO ACTUAL", 12, self.theme.accent, 700),
+                          label(GAMES[self.game], 26, WHITE, 700),
+                          label(f"Tienes una serie en curso en {GAMES[self.active.game]}.", 14, WHITE),
+                          button("Retomar serie", lambda: self.go(1), "primary", "arrow"))
+        elif self.active:
             s = self.active
-            hero = Banner(self.theme, label(f"SERIE EN PROGRESO    /    BO{s.size}",12,self.theme.accent,700),
+            hero = Banner(self.store, self.game, label(f"SERIE EN PROGRESO    /    BO{s.size}",12,self.theme.accent,700),
                           label(f"{GAMES[s.game]}    {s.score}",26,WHITE,700),
                           sequence(s,True),button("Retomar serie",lambda:self.go(1),"primary","arrow"))
         else:
-            hero = Banner(self.theme, label("SESIÓN COMPETITIVA",12,self.theme.color("#83b6ff").name(),700),
+            hero = Banner(self.store, self.game, label("SESIÓN COMPETITIVA",12,self.theme.color("#83b6ff").name(),700),
                           label("Juega con un límite.",29,WHITE,700),
                           label("Elige un BO3 o BO5 y revisa tu balance al terminar.",14,self.theme.color("#b6c8e5").name()),
                           button("Nueva serie",lambda:self.go(1),"primary","plus"))
@@ -365,7 +371,7 @@ class Window(QWidget):
             self.store.set("size",n)
             self.render()
         if not self.compact:
-            layout.addWidget(Banner(self.theme, label("FORMATO COMPETITIVO",12,self.theme.accent,700),
+            layout.addWidget(Banner(self.store, self.game, label("FORMATO COMPETITIVO",12,self.theme.accent,700),
                                     label("Define tu serie",27,WHITE,700),
                                     label("Elige el juego y el número de partidas decisivas.",14,self.theme.color("#b6c8e5").name())))
         games = segment(GAMES,self.game,self.select,True)

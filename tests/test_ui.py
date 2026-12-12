@@ -187,3 +187,86 @@ class WindowTests(Database):
         self.click("Victoria")
         self.assertTrue(dominant(self.win.entry.send))
         self.assertFalse(dominant(self.win.entry.buttons["W"]))
+
+    def test_rank_arrows_and_saved_games(self):
+        from widgets import Banner
+
+        def banner():
+            return self.win.scroll.widget().findChild(Banner)
+
+        def step(direction):
+            arrow = next(b for b in banner().findChildren(QPushButton)
+                         if b.accessibleName() == direction)
+            QTest.mouseClick(arrow, Qt.LeftButton)
+            qt.processEvents()
+
+        step("Rango siguiente")
+        self.assertEqual(banner().rank.name, "Hierro IV")
+        step("Rango anterior")
+        self.assertEqual(banner().rank.name, "Sin rango")
+        step("Rango anterior")
+        self.assertEqual(banner().rank.name, "Challenger")
+        self.click("VALORANT")
+        self.assertEqual(banner().rank.name, "Sin rango")
+        step("Rango siguiente")
+        self.assertEqual(banner().rank.name, "Hierro 1")
+        self.click("Nueva serie")
+        self.assertEqual(banner().rank.name, "Hierro 1")
+        self.win.close()
+        self.open()
+        self.assertEqual(banner().rank.name, "Hierro 1")
+        self.click("League of Legends")
+        self.assertEqual(banner().rank.name, "Challenger")
+        self.win.resize(860, 600)
+        qt.processEvents()
+        self.assertEqual(self.win.scroll.horizontalScrollBar().maximum(), 0)
+        self.assertEqual(self.db.all(), [])
+
+    def test_rank_assets(self):
+        from ranks import RANKS, emblem
+        for game, count, top in [("LOL", 31, "Challenger"), ("VAL", 25, "Radiante")]:
+            ranks = RANKS[game]
+            self.assertEqual(len(ranks), count)
+            self.assertEqual(ranks[-1].name, top)
+            for rank in ranks:
+                self.assertFalse(emblem(rank.image).isNull(), rank.name)
+
+    def test_custom_badge_is_local_and_persistent(self):
+        from ranks import custom_png, CUSTOM
+        from widgets import Banner
+        from PySide6.QtGui import QImage
+
+        source = self.root / "badge.png"
+        original = QImage(800, 400, QImage.Format_ARGB32)
+        original.fill(Qt.green)
+        self.assertTrue(original.save(str(source)))
+        banner = self.win.scroll.widget().findChild(Banner)
+        banner.select_rank(CUSTOM, custom_png(str(source)))
+        self.assertEqual(banner.badge.width(), 384)
+        self.assertEqual(banner.badge.height(), 192)
+        self.win.close()
+        self.open()
+        restored = self.win.scroll.widget().findChild(Banner)
+        self.assertEqual(restored.rank, CUSTOM)
+        self.assertFalse(restored.badge.isNull())
+        self.assertNotIn(str(source), str(self.db.get("rank.LOL")))
+        self.assertIsNone(self.db.get("rank.VAL"))
+        with self.assertRaises(ValueError):
+            custom_png(str(self.root / "missing.png"))
+
+    def test_rank_menu_direct_selection(self):
+        from PySide6.QtCore import QTimer
+        from PySide6.QtWidgets import QMenu
+        from widgets import Banner
+
+        def choose():
+            menu = qt.activePopupWidget()
+            if isinstance(menu, QMenu):
+                action = next(a for a in menu.actions() if a.text() == "Challenger")
+                QTest.mouseClick(menu, Qt.LeftButton, pos=menu.actionGeometry(action).center())
+
+        banner = self.win.scroll.widget().findChild(Banner)
+        QTimer.singleShot(50, choose)
+        QTimer.singleShot(1000, lambda: qt.activePopupWidget() and qt.activePopupWidget().close())
+        banner.pick.click()
+        self.assertEqual(banner.rank.name, "Challenger")

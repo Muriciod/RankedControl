@@ -14,6 +14,14 @@ Aplicación local para Windows 11 de 64 bits. Descarga **RankedControl.exe** des
 
 **Siempre visible** fija la ventana sobre otras aplicaciones. Para jugar con ella a la vista, usa el juego en ventana o ventana sin bordes. **Modo compacto** reduce la ventana y mantiene el borrador de la partida actual. El botón de expansión devuelve la vista completa.
 
+## Rango actual
+
+En **Dashboard** y **Nueva serie**, usa las flechas del banner para recorrer las divisiones o pulsa la insignia para elegir el rango directamente. El selector empieza en **Sin rango**. La elección es manual y se guarda por juego en la base local, independientemente de los resultados de tus series.
+
+**Usar imagen propia** permite elegir un PNG o JPG. Se guarda una copia reducida por juego, incluida en las copias de seguridad de SQLite. Vuelve a elegir **Personalizado** para recuperarla o importa otra para sustituirla.
+
+Las insignias de Riot Games se incluyen para uso offline. Proceden de [CommunityDragon para League of Legends](https://raw.communitydragon.org/latest/plugins/rcp-fe-lol-static-assets/global/default/images/ranked-emblem/) y [VALORANT-API](https://valorant-api.com/v1/competitivetiers).
+
 ## Cómo se cuentan los resultados
 
 - Cada registro confirmado se guarda de inmediato. Se permite una sola serie activa. Si cierras la aplicación, al abrirla se retoma esa serie. La duración es el tiempo transcurrido desde el inicio, incluido el tiempo con la aplicación cerrada. No se conservan entradas sin confirmar al cerrar.

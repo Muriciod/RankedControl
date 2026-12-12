@@ -1,11 +1,15 @@
 import re
+import sqlite3
+from itertools import groupby
 
 from PySide6.QtCore import Qt, QRectF, QPointF, QSize
 from PySide6.QtGui import (QColor, QIcon, QLinearGradient, QPainter, QPainterPath,
                            QPen, QPixmap, QPolygonF, QRadialGradient, QFont)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QWidget, QFrame, QLabel, QPushButton, QHBoxLayout,
-                               QVBoxLayout, QToolTip, QSizePolicy)
+                               QVBoxLayout, QToolTip, QSizePolicy, QMenu, QFileDialog, QMessageBox)
+
+from ranks import RANKS, UNRANKED, CUSTOM, custom_emblem, custom_png, emblem
 
 BLUE, RED, WHITE, MUTED = "#549bff", "#ff667a", "#f1f5fc", "#98a7be"
 COLORS = {"W": BLUE, "L": RED, "won": BLUE, "lost": RED, "active": "#56daca",
@@ -77,6 +81,8 @@ THEMES = {game: Theme(game) for game in ("LOL", "VAL")}
 
 
 PATHS = {
+"previous":"M15 4l-8 8 8 8",
+"next":"M9 4l8 8-8 8",
 "Dashboard":"M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
 "Nueva serie":"M12 3a9 9 0 1 0 .01 0M12 8v8M8 12h8",
 "Historial":"M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v6l4 2",
@@ -199,16 +205,139 @@ def sequence(s, pending=False):
 
 
 class Banner(QFrame):
-    """Emblema vectorial. La composición se adapta al ancho disponible."""
-    def __init__(self, theme, *items):
+    """Selector de rango en el banner del juego elegido."""
+    def __init__(self, store, game, *items):
         super().__init__()
-        self.theme = theme
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(25,21,25,21)
-        layout.setSpacing(8)
+        self.theme = THEMES[game]
+        self.store = store
+        self.key = "rank." + game
+        saved = store.get(self.key, {})
+        self.custom = saved.get("custom", "")
+        self.ranks = (UNRANKED,) + RANKS[game]
+        if self.custom:
+            self.ranks += (CUSTOM,)
+        self.rank = next((r for r in self.ranks if r.name == saved.get("name")), UNRANKED)
+
+        content = QVBoxLayout()
+        content.setSpacing(8)
+        content.setContentsMargins(25, 21, 0, 21)
         for item in items:
-            layout.addWidget(item, 0, Qt.AlignLeft)
+            content.addWidget(item, 0, Qt.AlignLeft)
+
+        self.pick = button("", self.menu, "rankPick", tip="Elegir rango o imagen")
+        self.pick.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.pick.setMinimumWidth(130)
+        self.pick.setStyleSheet("""
+            QPushButton#rankPick {background:transparent; border:1px solid transparent; padding:0}
+            QPushButton#rankPick:focus {border:1px solid rgba(255,255,255,100)}
+        """)
+        self.previous = self.arrow("previous", "Rango anterior", -1)
+        self.next = self.arrow("next", "Rango siguiente", 1)
+        self.selector = row(self.previous, (self.pick, 1), self.next, gap=2)
+        self.selector.setMaximumWidth(322)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 14, 0)
+        layout.setSpacing(4)
+        layout.addLayout(content, 3)
+        layout.addWidget(self.selector, 2)
         self.setMinimumHeight(176)
+        self.show_rank()
+
+    def arrow(self, symbol, text, step):
+        arrow = button("", lambda: self.step(step), "rankArrow", tip=text)
+        arrow.setFixedSize(34, 46)
+        arrow.setIcon(icon(symbol, WHITE))
+        arrow.setIconSize(QSize(23, 23))
+        arrow.setStyleSheet("""
+            QPushButton#rankArrow {background:rgba(5,8,18,55); border:1px solid rgba(255,255,255,36); padding:0}
+            QPushButton#rankArrow:hover, QPushButton#rankArrow:focus {
+                background:rgba(255,255,255,36); border-color:rgba(255,255,255,120)}
+            QPushButton#rankArrow:pressed {background:rgba(0,0,0,80)}
+        """)
+        return arrow
+
+    def step(self, delta):
+        index = (self.ranks.index(self.rank) + delta) % len(self.ranks)
+        self.select_rank(self.ranks[index])
+
+    def select_rank(self, rank, image=None):
+        custom = self.custom if image is None else image
+        try:
+            self.store.set(self.key, {"name": rank.name, "custom": custom})
+        except sqlite3.Error as exc:
+            QMessageBox.warning(self, "No se pudo guardar el rango", str(exc))
+            return
+        if custom and CUSTOM not in self.ranks:
+            self.ranks += (CUSTOM,)
+        self.custom = custom
+        self.rank = rank
+        self.show_rank()
+
+    def show_rank(self):
+        if self.rank == CUSTOM:
+            self.badge = custom_emblem(self.custom)
+        elif self.rank.image:
+            self.badge = emblem(self.rank.image)
+        else:
+            self.badge = QPixmap()
+        self.pick.setAccessibleName(f"Rango actual, {self.rank.name}. Elegir rango o imagen")
+        self.update()
+
+    def menu(self):
+        menu = QMenu(self)
+        menu.setStyleSheet(self.theme.stylesheet("""
+            QMenu {background:#101b30; color:#eef4ff; border:1px solid #334568; padding:5px}
+            QMenu::item {padding:6px 26px 6px 12px; border-radius:4px}
+            QMenu::item:selected {background:#264b87}
+            QMenu::separator {height:1px; background:#344563; margin:4px}
+        """))
+        choices = {}
+        for tier, ranks in groupby(self.ranks, key=lambda r: r.name.rsplit(" ", 1)[0]):
+            group = list(ranks)
+            parent = menu.addMenu(tier) if len(group) > 1 else menu
+            for rank in group:
+                action = parent.addAction(rank.name)
+                if rank == self.rank:
+                    action.setCheckable(True)
+                    action.setChecked(True)
+                choices[action] = rank
+        menu.addSeparator()
+        upload = menu.addAction("Usar imagen propia…")
+        selected = menu.exec(self.pick.mapToGlobal(self.pick.rect().bottomLeft()))
+        if selected == upload:
+            path, _ = QFileDialog.getOpenFileName(self, "Imagen del rango", "", "Imágenes (*.png *.jpg *.jpeg)")
+            if path:
+                try:
+                    self.select_rank(CUSTOM, custom_png(path))
+                except ValueError as exc:
+                    QMessageBox.warning(self, "Imagen del rango", str(exc))
+        elif selected in choices:
+            self.select_rank(choices[selected])
+        menu.deleteLater()
+
+    def draw_rank(self, p, center, width):
+        p.save()
+        p.translate(center)
+        if not self.badge.isNull():
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            size = self.badge.size().scaled(width - 6, 110, Qt.KeepAspectRatio)
+            target = QRectF(-size.width()/2, -size.height()/2, size.width(), size.height())
+            p.drawPixmap(target, self.badge, QRectF(self.badge.rect()))
+        font = QFont("Segoe UI")
+        font.setPixelSize(13)
+        font.setWeight(QFont.DemiBold)
+        p.setFont(font)
+        text = self.rank.name
+        extent = p.fontMetrics().horizontalAdvance(text) + 38
+        pill = QRectF(-extent/2, 59, extent, 26)
+        p.setBrush(QColor(6, 10, 22, 165))
+        p.setPen(QPen(QColor(255, 255, 255, 60), 1))
+        p.drawRoundedRect(pill, 13, 13)
+        p.setPen(QColor(WHITE))
+        p.drawText(pill.adjusted(0, 0, -13, 0), Qt.AlignCenter, text)
+        x = pill.right()-15
+        p.drawPolyline(QPolygonF([QPointF(x-3,71), QPointF(x,74), QPointF(x+3,71)]))
+        p.restore()
 
     def paintEvent(self, event):
         shade_color = self.theme.color
@@ -223,13 +352,17 @@ class Banner(QFrame):
         for pos,c in [(0,"#101c33"),(.45,"#112548"),(.78,"#0b347b"),(1,"#101e3e")]:
             g.setColorAt(pos,shade_color(c))
         p.fillPath(path,g)
-        if w > 525:
+        center = QPointF(self.selector.geometry().center().x(), h/2 - 13)
+        width = self.pick.width()
+        if width > 0:
             p.save()
-            p.translate(w*.78,h*.5)
-            scale = min(h/182, w/720)
+            p.translate(center)
+            scale = min(1.0, width/184)
             p.scale(scale,scale)
             glow = QRadialGradient(0,0,158)
-            glow.setColorAt(0,shade_color("#a02b84ff"))
+            shine = QColor(self.rank.color) if self.rank.color else shade_color("#2b84ff")
+            shine.setAlpha(158)
+            glow.setColorAt(0, shine)
             glow.setColorAt(1,shade_color("#002266ff"))
             p.fillRect(QRectF(-165,-165,330,330),glow)
             p.setPen(QPen(shade_color("#224888ff"),1))
@@ -246,6 +379,10 @@ class Banner(QFrame):
                     line_color.setAlpha(110-i*9)
                     p.setPen(QPen(line_color,1))
                     p.drawPolyline(QPolygonF([QPointF(10,75+i*7),QPointF(128,-19+i*6),QPointF(162,-19+i*6),QPointF(284,-114+i*6)]))
+                if not self.badge.isNull():
+                    p.restore()
+                    continue
+                p.scale(0.7, 0.7)
                 def facet(coords,a,b):
                     shade = QLinearGradient(0,-65,35,65)
                     shade.setColorAt(0,shade_color(a))
@@ -262,6 +399,7 @@ class Banner(QFrame):
                 facet([(0,-4),(33,-12),(0,32)],"#4285ff","#0833b9" if side==1 else "#5bc8ff")
                 p.restore()
             p.restore()
+            self.draw_rank(p, center, width)
         p.setPen(QPen(shade_color("#304878"),1))
         p.drawPath(path)
         p.end()
