@@ -10,3 +10,4 @@ dist/
 *.db-*
 app.lock
 .env
+/RankedControl.exe
