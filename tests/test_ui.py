@@ -270,3 +270,30 @@ class WindowTests(Database):
         QTimer.singleShot(1000, lambda: qt.activePopupWidget() and qt.activePopupWidget().close())
         banner.pick.click()
         self.assertEqual(banner.rank.name, "Challenger")
+
+    def test_pause_in_compact_preserves_draft(self):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime(2026, 12, 12, 20, tzinfo=timezone.utc)
+        self.db.now = lambda: now
+        self.click("Nueva serie")
+        self.click("Iniciar serie")
+        now += timedelta(minutes=8)
+        self.click("Victoria")
+        self.win.entry.points.setValue(15)
+        self.win.entry.note.setText("Borrador")
+        self.click("Pausar")
+        now += timedelta(minutes=20)
+        self.win.tick()
+        self.assertEqual(self.win.duration.text(), "00:08:00")
+        self.assertEqual(self.win.entry.note.text(), "Borrador")
+        self.win.toggle_compact()
+        qt.processEvents()
+        self.assertEqual(self.win.scroll.horizontalScrollBar().maximum(), 0)
+        self.click("Reanudar")
+        now += timedelta(minutes=2)
+        self.win.tick()
+        self.assertEqual(self.win.duration.text(), "00:10:00")
+        self.click("Registrar")
+        self.assertEqual(self.win.active.matches[-1].points, 15)
+        self.assertEqual(self.win.active.matches[-1].note, "Borrador")

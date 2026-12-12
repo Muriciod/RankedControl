@@ -35,8 +35,8 @@ def segment(options, selected, callback, symbols=False):
     return holder
 
 
-def elapsed(s):
-    sec = max(0,int(((s.ended or clock())-s.started).total_seconds()))
+def elapsed(s, now):
+    sec = s.elapsed_seconds(now)
     return f"{sec//3600:02}:{sec//60%60:02}:{sec%60:02}"
 
 
@@ -190,7 +190,7 @@ class Window(QWidget):
 
     def tick(self):
         if self.duration:
-            self.duration.setText(elapsed(self.active))
+            self.duration.setText(elapsed(self.active, self.store.now()))
         elif self.rendered_date != clock().date() or (
                 self.page == 1 and self.alerts != warnings(self.rows,self.game,self.limits)):
             self.render()
@@ -297,7 +297,8 @@ class Window(QWidget):
             animation.start()
             self.animation = animation
         if self.duration:
-            self.timer.start(1000)
+            if self.active.paused_at is None:
+                self.timer.start(1000)
         elif not self.detail and self.page in (0,1,3):
             self.timer.start(30000)
 
@@ -316,6 +317,25 @@ class Window(QWidget):
         except (ValueError,sqlite3.Error) as exc:
             QMessageBox.warning(self,"No se guardó el cambio",str(exc))
 
+    def toggle_pause(self):
+        try:
+            self.active = self.store.toggle_pause(self.active)
+        except (ValueError, sqlite3.Error) as exc:
+            QMessageBox.warning(self, "No se guardó el cambio", str(exc))
+            return
+        self.rows = [self.active if s.id == self.active.id else s for s in self.rows]
+        self.update_pause_button()
+        self.tick()
+        if self.active.paused_at is None:
+            self.timer.start(1000)
+        else:
+            self.timer.stop()
+
+    def update_pause_button(self):
+        paused = self.active.paused_at is not None
+        self.pause_button.setText("Reanudar" if paused else "Pausar")
+        self.pause_button.setToolTip("Cronómetro en pausa" if paused else "Pausar el cronómetro durante el descanso")
+
     def dashboard(self, layout):
         today = report(self.rows,self.game,"Hoy")
         total = report(self.rows,self.game)
@@ -327,7 +347,8 @@ class Window(QWidget):
                           button("Retomar serie", lambda: self.go(1), "primary", "arrow"))
         elif self.active:
             s = self.active
-            hero = Banner(self.store, self.game, label(f"SERIE EN PROGRESO    /    BO{s.size}",12,self.theme.accent,700),
+            status = "SERIE EN PAUSA" if s.paused_at is not None else "SERIE EN PROGRESO"
+            hero = Banner(self.store, self.game, label(f"{status}    /    BO{s.size}",12,self.theme.accent,700),
                           label(f"{GAMES[s.game]}    {s.score}",26,WHITE,700),
                           sequence(s,True),button("Retomar serie",lambda:self.go(1),"primary","arrow"))
         else:
@@ -406,11 +427,18 @@ class Window(QWidget):
         heading = {"won":"Serie ganada","lost":"Serie perdida","abandoned":"Serie abandonada","active":"En progreso"}
         gain = sum(max(0,m.points) for m in s.matches)
         loss = s.net-gain
-        duration = label(elapsed(s),14,MUTED,600)
+        duration = label(elapsed(s, self.store.now()),14,MUTED,600)
+        name = row(glyph(s.game), label(f"{GAMES[s.game]}   /   BO{s.size}",14,WHITE,600), gap=6)
+        clock_items = [glyph("time",MUTED,16), duration]
         if live:
             self.duration = duration
-        head = row(glyph(s.game),label(f"{GAMES[s.game]}   /   BO{s.size}",14,WHITE,600),None,
-                   glyph("time",MUTED,16),duration,gap=6)
+            self.pause_button = button("", self.toggle_pause, "ghost")
+            self.update_pause_button()
+            clock_items.append(self.pause_button)
+        if live and self.compact:
+            head = box(row(name, None), row(*clock_items, None, gap=6), gap=4)
+        else:
+            head = row(name, None, *clock_items, gap=6)
         score = row(label(s.score,31,WHITE,700),sequence(s,live),None,
                     label(f"{signed(s.net)} {unit}",22,tint(s.net),650))
         top = [head,score]
@@ -430,7 +458,7 @@ class Window(QWidget):
         if self.editing is not None:
             i = self.editing
             def submit(result,points,note):
-                self.change(self.store.edit,s,i,result,points,note)
+                self.change(self.store.edit, self.active if live else s, i, result, points, note)
             self.entry = Entry(unit,submit,self.compact,s.matches[i],lambda:self.edit(None))
             parts = [label(f"Editar partida {i+1}",15,WHITE,650),self.entry]
             if self.compact:
@@ -442,15 +470,18 @@ class Window(QWidget):
                 parts.append(label(info,13,MUTED,wrap=True))
             layout.addWidget(card(*parts,pad=pad))
         elif live:
-            self.entry = Entry(unit,partial(self.change,self.store.add,s),self.compact)
+            def submit(result, points, note):
+                self.change(self.store.add, self.active, result, points, note)
+            self.entry = Entry(unit, submit, self.compact)
             title = row(label(f"Partida {len(s.matches)+1}",16,WHITE,650),None,
                         label("G  Victoria    P  Derrota",12,MUTED))
             layout.addWidget(card(title,self.entry,pad=pad))
         actions = []
         if s.matches and self.editing is None:
-            actions.append(button("Deshacer",partial(self.undo,s),"ghost","undo","Deshacer la última partida"))
+            actions.append(button("Deshacer", lambda: self.undo(self.active if live else s),
+                                  "ghost", "undo", "Deshacer la última partida"))
         if live:
-            actions.extend([None,button("Abandonar",partial(self.abandon,s),"danger")])
+            actions.extend([None, button("Abandonar", lambda: self.abandon(self.active), "danger")])
         if actions:
             layout.addWidget(row(*actions))
         for i,m in reversed(list(enumerate(s.matches))):

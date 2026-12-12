@@ -42,6 +42,14 @@ class Series:
     state: str
     revision: int
     matches: tuple[Match, ...] = ()
+    paused_at: datetime | None = None
+    paused_seconds: float = 0.0
+
+    def elapsed_seconds(self, now):
+        end = self.ended or now
+        if self.paused_at is not None:
+            end = min(end, self.paused_at)
+        return max(0, int((end - self.started).total_seconds() - self.paused_seconds))
 
     @property
     def target(self):

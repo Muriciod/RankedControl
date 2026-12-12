@@ -24,7 +24,6 @@ CREATE TABLE IF NOT EXISTS matches(
  note TEXT NOT NULL CHECK(length(note)<=1000));
 CREATE INDEX IF NOT EXISTS by_series ON matches(series_id);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-PRAGMA user_version = 1;
 """
 
 
@@ -33,10 +32,16 @@ class Store:
         self.path = Path(path).resolve()
         self.now = now
         self.db = sqlite3.connect(path, isolation_level="IMMEDIATE")
-        if self.db.execute("PRAGMA user_version").fetchone()[0] > 1:
+        if self.db.execute("PRAGMA user_version").fetchone()[0] > 2:
             self.close()
             raise ValueError("Esta base requiere una versión más reciente de Ranked Control.")
         self.db.executescript(SCHEMA)
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.db.execute("PRAGMA user_version").fetchone()[0] < 2:
+                self.db.execute("ALTER TABLE series ADD COLUMN paused_at TEXT")
+                self.db.execute("ALTER TABLE series ADD COLUMN paused_seconds REAL NOT NULL DEFAULT 0")
+                self.db.execute("PRAGMA user_version = 2")
 
     def close(self):
         self.db.close()
@@ -54,8 +59,11 @@ class Store:
         parse = datetime.fromisoformat
         for mid, sid, played, result, pts, note in self.db.execute("SELECT * FROM matches ORDER BY id"):
             groups[sid].append(Match(mid, parse(played), result, pts, note))
-        return [Series(sid, game, size, parse(start), end and parse(end), state, rev, tuple(groups[sid]))
-                for sid, game, size, start, end, state, rev in self.db.execute("SELECT * FROM series ORDER BY id DESC")]
+        rows = self.db.execute("""SELECT id, game, size, started, ended, state, revision,
+                                  paused_at, paused_seconds FROM series ORDER BY id DESC""")
+        return [Series(sid, game, size, parse(start), end and parse(end), state, rev,
+                       tuple(groups[sid]), paused_at and parse(paused_at), paused_seconds)
+                for sid, game, size, start, end, state, rev, paused_at, paused_seconds in rows]
 
     def start(self, game, size):
         if game not in GAMES or type(size) is not int or size not in (3, 5):
@@ -68,6 +76,22 @@ class Store:
             if not cur.rowcount:
                 raise ValueError("Ya tienes una serie en progreso.")
             return Series(cur.lastrowid, game, size, now, None, "active", 0)
+
+    def toggle_pause(self, s):
+        if s.state != "active":
+            raise ValueError("La serie ya terminó.")
+        now = self.now()
+        paused_at = now if s.paused_at is None else None
+        seconds = s.paused_seconds
+        if s.paused_at is not None:
+            seconds += max(0, (now - s.paused_at).total_seconds())
+        with self.db:
+            cur = self.db.execute("""UPDATE series SET paused_at=?, paused_seconds=?, revision=revision+1
+                                   WHERE id=? AND revision=? AND state='active'""",
+                                  (paused_at and paused_at.isoformat(), seconds, s.id, s.revision))
+            if not cur.rowcount:
+                raise ValueError("La serie ya cambió. Actualiza la vista.")
+        return replace(s, paused_at=paused_at, paused_seconds=seconds, revision=s.revision+1)
 
     def _save(self, s, matches, abandon=False):
         updated = replace(s, matches=matches, revision=s.revision+1)

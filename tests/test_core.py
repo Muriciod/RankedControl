@@ -96,3 +96,48 @@ class SeriesTests(Database):
             self.assertEqual(next(csv.DictReader(f))["note"], "'=1+1, ñ")
         with self.assertRaises(ValueError):
             self.db.backup(self.root/"history.db")
+
+    def test_paused_time_survives_reopen_and_completion(self):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime(2026, 12, 12, 20, tzinfo=timezone.utc)
+        self.db.now = lambda: now
+        s = self.play("W", game="VAL")
+        now += timedelta(minutes=10)
+        original = s
+        paused = self.db.toggle_pause(s)
+        now += timedelta(minutes=30)
+        reopened = Store(self.root / "history.db", now=lambda: now)
+        self.addCleanup(reopened.close)
+        s = reopened.all()[0]
+        self.assertEqual(s, paused)
+        self.assertEqual(s.elapsed_seconds(now), 600)
+        with self.assertRaises(ValueError):
+            self.db.toggle_pause(original)
+        s = reopened.toggle_pause(s)
+        now += timedelta(minutes=5)
+        s = reopened.toggle_pause(s)
+        now += timedelta(minutes=20)
+        s = reopened.add(s, "W", 15)
+        self.assertEqual(s.state, "won")
+        self.assertEqual(s.elapsed_seconds(now), 900)
+        self.assertEqual(reopened.all()[0], s)
+
+    def test_migrate_version_one_with_active_series(self):
+        import sqlite3
+
+        path = self.root / "v1.sqlite3"
+        with sqlite3.connect(path) as old:
+            old.executescript("""
+                CREATE TABLE series (id INTEGER PRIMARY KEY, game TEXT, size INTEGER,
+                    started TEXT, ended TEXT, state TEXT, revision INTEGER);
+                INSERT INTO series VALUES
+                    (1,'VAL',5,'2026-12-12T20:00:00+00:00',NULL,'active',0);
+                PRAGMA user_version=1;
+            """)
+        old.close()
+        migrated = Store(path)
+        self.addCleanup(migrated.close)
+        s = migrated.all()[0]
+        self.assertEqual((s.game, s.paused_at, s.paused_seconds), ("VAL", None, 0))
+        self.assertEqual(s.elapsed_seconds(s.started), 0)

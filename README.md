@@ -24,7 +24,7 @@ Las insignias de Riot Games se incluyen para uso offline. Proceden de [Community
 
 ## Cómo se cuentan los resultados
 
-- Cada registro confirmado se guarda de inmediato. Se permite una sola serie activa. Si cierras la aplicación, al abrirla se retoma esa serie. La duración es el tiempo transcurrido desde el inicio, incluido el tiempo con la aplicación cerrada. No se conservan entradas sin confirmar al cerrar.
+- Cada registro confirmado se guarda de inmediato. Se permite una sola serie activa. Si cierras la aplicación, al abrirla se retoma esa serie. Usa **Pausar** junto al cronómetro y pulsa **Reanudar** cuando vuelvas. El descanso queda guardado aunque cierres la aplicación. Si dejas la serie en marcha, el tiempo con la aplicación cerrada cuenta. No se conservan entradas sin confirmar al cerrar.
 - El balance suma todos los cambios de puntos. Por ejemplo, +10, −25 y +10 dan una serie ganada 2–1 con −5 LP. Los colores del resultado y del balance son independientes.
 - El total y el límite de partidas incluyen empates y remakes. El porcentaje de victorias y las rachas de partidas solo usan victorias y derrotas. Un guion indica que todavía no hay datos suficientes.
 - Los puntos y partidas cuentan aunque la serie se abandone. Los porcentajes y rachas de series usan solo las completadas. La racha de series perdidas se mantiene entre días hasta ganar una serie del mismo juego. El descanso se mide desde la última serie cerrada del juego, incluidas las abandonadas.
